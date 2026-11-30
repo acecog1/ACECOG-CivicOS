@@ -90,9 +90,25 @@ jobs:
         run: |
           python -m scripts.bg2_pages_tree --previous candidate/previous-site.zip \
             --sha256 "$PREVIOUS_SHA256" --destination build/pages
-      - uses: actions/upload-pages-artifact@v4
+      # Not actions/upload-pages-artifact: its tar excludes .git, .github and every
+      # ".*" path, which dropped approved dot-path evidence files (run 46523779557).
+      # Build the same tar format ourselves with nothing excluded, prove it equals
+      # the pinned retained archive byte for byte, then upload it as github-pages.
+      - name: Build Pages artifact from verified bytes, keeping dot-paths
+        env:
+          RETAINED_ZIP: ${{ inputs.operation == 'publish' && 'candidate/site.zip' || 'candidate/previous-site.zip' }}
+          RETAINED_SHA256: ${{ inputs.operation == 'publish' && vars.BG2_CANDIDATE_SHA256 || vars.BG2_PREVIOUS_SITE_SHA256 }}
+        run: |
+          set -euo pipefail
+          python -m scripts.bg2_pages_artifact --root build/pages --zip "$RETAINED_ZIP" \
+            --sha256 "$RETAINED_SHA256" --output "$RUNNER_TEMP/artifact.tar"
+      - name: Upload Pages artifact
+        uses: actions/upload-artifact@v7
         with:
-          path: build/pages
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
       - name: Deploy verified bytes to existing Pages
         id: deploy
         uses: actions/deploy-pages@v4
